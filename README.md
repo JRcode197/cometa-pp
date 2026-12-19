@@ -1,6 +1,6 @@
-# Cometa Crescita → Portfolio Performance
+# Cometa Crescita e Reddito → Portfolio Performance
 
-Feed **gratuito e pubblico** delle quotazioni mensili del comparto **Crescita del Fondo Cometa**, recuperate dal [sito ufficiale Cometa](https://www.cometafondo.it/andamenti/crescita/) e convertite in JSON per [Portfolio Performance](https://www.portfolio-performance.info/).
+Feed **gratuito e pubblico** delle quotazioni mensili dei comparti **Crescita e Reddito del Fondo Cometa**, recuperate dal [sito ufficiale Cometa](https://www.cometafondo.it/andamenti/crescita/) e convertite in JSON per [Portfolio Performance](https://www.portfolio-performance.info/).
 
 [![Aggiornamento delle quote](https://github.com/JRcode197/cometa-pp/actions/workflows/update.yml/badge.svg)](https://github.com/JRcode197/cometa-pp/actions/workflows/update.yml)
 [![Test](https://github.com/JRcode197/cometa-pp/actions/workflows/tests.yml/badge.svg)](https://github.com/JRcode197/cometa-pp/actions/workflows/tests.yml)
@@ -9,7 +9,9 @@ Feed **gratuito e pubblico** delle quotazioni mensili del comparto **Crescita de
 
 ## 🚀 Utilizzo immediato in Portfolio Performance
 
-**Feed JSON:** https://JRcode197.github.io/cometa-pp/cometa-crescita.json
+**Feed Crescita:** https://JRcode197.github.io/cometa-pp/cometa-crescita.json
+
+**Feed Reddito:** https://JRcode197.github.io/cometa-pp/cometa-reddito.json
 
 **Pagina informativa:** https://JRcode197.github.io/cometa-pp/
 
@@ -44,14 +46,18 @@ Il JSON è un array ordinato dal mese più vecchio al più recente:
 
 Per calcolare il valore della posizione previdenziale, inserisci separatamente in Portfolio Performance le **quote effettivamente assegnate** da Cometa. Questo progetto fornisce *solo* il prezzo unitario; **non** recupera TFR, contribuzioni del datore di lavoro, costi, quote detenute né movimenti dell'area riservata. Non usare il semplice totale dei versamenti come quantità di quote.
 
+### Importare il comparto Reddito
+
+Crea un secondo titolo vuoto in Portfolio Performance (*Fondo Cometa – Reddito*), in EUR e senza ISIN. Usa `https://JRcode197.github.io/cometa-pp/cometa-reddito.json` con JSONPath data `$[*].date` e prezzo `$[*].close`. La serie parte da dicembre 1998; Crescita resta invariato.
+
 ## Fonte, aggiornamento e file disponibili
 
-- **Fonte:** https://www.cometafondo.it/andamenti/crescita/ — tabella storica `DATA / QUOTA`.
+- **Fonti:** [Crescita](https://www.cometafondo.it/andamenti/crescita/) e [Reddito](https://www.cometafondo.it/andamenti/reddito/) — tabella `DATA / QUOTA`.
 - **Frequenza dei dati:** mensile, secondo le pubblicazioni del fondo.
 - **Tentativo automatico di aggiornamento:** ogni **mercoledì alle 07:21 UTC**, tramite GitHub Actions; gli orari di GitHub non sono garantiti.
 - **Riesecuzione manuale:** [Actions → Cometa Crescita - aggiorna e pubblica le quote](https://github.com/JRcode197/cometa-pp/actions/workflows/update.yml) → **Run workflow**.
-- **JSON per Portfolio Performance:** `/cometa-crescita.json`
-- **CSV storico:** `/cometa-crescita.csv` (separatore `;`, decimali `,`).
+- **JSON:** `/cometa-crescita.json` e `/cometa-reddito.json`
+- **CSV:** `/cometa-crescita.csv` e `/cometa-reddito.csv` (separatore `;`, decimali `,`).
 - **Metadati:** `/status.json` (`generated_at_utc`, `last_quote_date`, `last_quote_eur`, `number_of_months`, fonte).
 
 Il workflow esegue **test → download → validazione → creazione feed → pubblicazione su GitHub Pages**. Se l'importazione o un controllo fallisce, il deployment non procede. La precedente versione eventualmente pubblicata *potrebbe restare online*; controlla la data nel file `status.json` e lo stato dell'ultimo workflow.
