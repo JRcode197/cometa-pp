@@ -24,18 +24,14 @@ from urllib.request import Request, urlopen
 
 from bs4 import BeautifulSoup
 
-SOURCE_URL = "https://www.cometafondo.it/andamenti/crescita/"
-START_MONTH = (2005, 4)
+SOURCES = {"crescita":{"url":"https://www.cometafondo.it/andamenti/crescita/","start":(2005,4),"anchors":{(2005,4):Decimal("11.965"),(2025,12):Decimal("25.686"),(2026,8):Decimal("27.400"),(2026,9):Decimal("27.209")}},"reddito":{"url":"https://www.cometafondo.it/andamenti/reddito/","start":(1998,12),"anchors":{(1998,12):Decimal("10.329"),(2025,12):Decimal("21.686"),(2026,11):Decimal("22.197")}}}
+SOURCE_URL=SOURCES["crescita"]["url"]
+START_MONTH=SOURCES["crescita"]["start"]
 MONTH_RE = re.compile(r"^\s*(0?[1-9]|1[0-2])\s*/\s*((?:19|20)\d{2})\s*$")
 VALUE_RE = re.compile(r"^\d{1,3}(?:\.\d{3})*(?:,\d{1,4})?$|^\d+(?:[,.]\d{1,4})?$", re.ASCII)
 MAX_PAGE_BYTES = 3_000_000
 # Historical observations to validate against the official source.
-ANCHORS = {
-    (2005, 4): Decimal("11.965"),
-    (2025, 12): Decimal("25.686"),
-    (2026, 8): Decimal("27.400"),
-    (2026, 9): Decimal("27.209"),
-}
+ANCHORS=SOURCES["crescita"]["anchors"]
 
 
 def parse_price(raw: str) -> Decimal | None:
@@ -56,7 +52,7 @@ def month_end(year: int, month: int) -> str:
     return f"{year:04d}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"
 
 
-def extract_monthly_quotes(html: str, today: date | None = None) -> list[dict[str, object]]:
+def extract_monthly_quotes(html: str, today: date | None = None, *, start_month=START_MONTH, anchors=ANCHORS, compartment="Crescita") -> list[dict[str, object]]:
     """Find the unique DATA/QUOTA table; check coverage, freshness and anchors."""
     today = today or date.today()
     soup = BeautifulSoup(html, "html.parser")
@@ -87,15 +83,15 @@ def extract_monthly_quotes(html: str, today: date | None = None) -> list[dict[st
     if len(candidates) != 1:
         raise ValueError(f"Expected one official DATA/QUOTA table; found {len(candidates)}")
     quotes = candidates[0]
-    if min(quotes) != START_MONTH:
-        raise ValueError(f"Historical series does not start at 04/2005: {min(quotes)}")
+    if min(quotes) != start_month:
+        raise ValueError(f"{compartment}: historical series has wrong start: {min(quotes)}")
     keys = sorted(quotes)
     for (y1, m1), (y2, m2) in zip(keys, keys[1:]):
         if (y2 * 12 + m2) - (y1 * 12 + m1) != 1:
             raise ValueError(f"Historical gap between {y1}-{m1:02d} and {y2}-{m2:02d}")
-    for key, expected in ANCHORS.items():
+    for key, expected in anchors.items():
         if quotes.get(key) != expected:
-            raise ValueError(f"Official integrity check failed for {key[0]}-{key[1]:02d}: {quotes.get(key)}")
+            raise ValueError(f"{compartment}: official integrity check failed for {key[0]}-{key[1]:02d}: {quotes.get(key)}")
     newest_year, newest_month = keys[-1]
     newest_end = date.fromisoformat(month_end(newest_year, newest_month))
     if newest_end > today:
@@ -105,9 +101,9 @@ def extract_monthly_quotes(html: str, today: date | None = None) -> list[dict[st
     return [{"date": month_end(y, m), "close": float(quotes[(y, m)])} for y, m in keys]
 
 
-def download_html() -> str:
+def download_html(source_url: str = SOURCE_URL) -> str:
     """Fetch public HTML, retrying only transient network/server failures."""
-    req = Request(SOURCE_URL, headers={
+    req = Request(source_url, headers={
         "User-Agent": "Mozilla/5.0 (compatible; public-cometa-crescita-feed/1.0)",
         "Accept": "text/html,application/xhtml+xml",
     })
@@ -133,41 +129,28 @@ def download_html() -> str:
     raise RuntimeError("unreachable")
 
 
-def write_outputs(quotes: list[dict[str, object]], outdir: Path) -> None:
-    """Write files only after complete source validation."""
+def write_outputs(all_quotes: dict[str, list[dict[str, object]]], outdir: Path) -> None:
     outdir.mkdir(parents=True, exist_ok=True)
-    json_text = json.dumps(quotes, ensure_ascii=False, indent=2) + "\n"
-    csv_buf = io.StringIO(newline="")
-    writer = csv.writer(csv_buf, delimiter=";")
-    writer.writerow(["Date", "Quote"])
-    for item in quotes:
-        writer.writerow([item["date"], f"{item['close']:.3f}".replace(".", ",")])
-    latest = quotes[-1]
     timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-    status = {
-        "source": SOURCE_URL,
-        "generated_at_utc": timestamp,
-        "number_of_months": len(quotes),
-        "last_quote_date": latest["date"],
-        "last_quote_eur": latest["close"],
-        "prices_frequency": "monthly",
-        "position_data_included": False,
-    }
-    html = f"""<!doctype html><html lang="it"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Cometa Crescita - quotazioni ufficiali</title></head>
-    <body><h1>Cometa Crescita</h1><p>Fonte: <a href="{SOURCE_URL}">Fondo Cometa</a>.</p>
-    <p>Ultima quota: {latest['close']:.3f} EUR ({latest['date']}).</p>
-    <p>Dati mensili: {len(quotes)}. Generato il {timestamp}.</p>
-    <ul><li><a href="cometa-crescita.json">Feed JSON Portfolio Performance</a></li>
-    <li><a href="cometa-crescita.csv">Storico CSV</a></li>
-    <li><a href="status.json">Metadati e aggiornamento</a></li></ul></body></html>\n"""
-    outputs = {
-        "cometa-crescita.json": json_text,
-        "cometa-crescita.csv": csv_buf.getvalue(),
-        "status.json": json.dumps(status, indent=2) + "\n",
-        "index.html": html,
-    }
+    outputs, compartments = {}, {}
+    for name, quotes in all_quotes.items():
+        slug = f"cometa-{name}"
+        outputs[f"{slug}.json"] = json.dumps(quotes, ensure_ascii=False, indent=2) + "\n"
+        buf = io.StringIO(newline="")
+        writer = csv.writer(buf, delimiter=";")
+        writer.writerow(["Date", "Quote"])
+        for item in quotes:
+            writer.writerow([item["date"], f'{item["close"]:.3f}'.replace(".", ",")])
+        outputs[f"{slug}.csv"] = buf.getvalue()
+        latest = quotes[-1]
+        compartments[name] = {"source": SOURCES[name]["url"], "number_of_months": len(quotes),
+            "last_quote_date": latest["date"], "last_quote_eur": latest["close"],
+            "prices_frequency": "monthly", "position_data_included": False}
+    status = {"source": SOURCE_URL, "generated_at_utc": timestamp,
+              **compartments["crescita"], "compartments": compartments}
+    outputs["status.json"] = json.dumps(status, indent=2) + "\n"
+    links = "".join(f'<li><a href="cometa-{n}.json">Feed {n.title()} JSON</a> · <a href="cometa-{n}.csv">CSV</a> — ultima quota {q[-1]["close"]:.3f} EUR ({q[-1]["date"]})</li>' for n,q in all_quotes.items())
+    outputs["index.html"] = '<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Fondo Cometa</title></head><body><h1>Fondo Cometa</h1><ul>' + links + '<li><a href="status.json">Metadati</a></li></ul><p>Generato ' + timestamp + '</p></body></html>\n'
     with tempfile.TemporaryDirectory(prefix=".cometa-nav-", dir=outdir) as tmp:
         for filename, content in outputs.items():
             Path(tmp, filename).write_text(content, encoding="utf-8")
@@ -178,14 +161,19 @@ def write_outputs(quotes: list[dict[str, object]], outdir: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--outdir", type=Path, default=Path("site"))
-    ap.add_argument("--html-fixture", type=Path, help="Use saved HTML for tests instead of network")
+    ap.add_argument("--html-fixture", type=Path, help="Legacy Crescita fixture")
+    ap.add_argument("--crescita-html-fixture", type=Path)
+    ap.add_argument("--reddito-html-fixture", type=Path)
     args = ap.parse_args()
-    html = args.html_fixture.read_text(encoding="utf-8") if args.html_fixture else download_html()
-    quotes = extract_monthly_quotes(html)
-    write_outputs(quotes, args.outdir)
-    latest = quotes[-1]
-    print(f"OK: {len(quotes)} months; {latest['date']} = {latest['close']:.3f} EUR")
-    print(f"Source: {SOURCE_URL}")
+    fixtures = {"crescita": args.crescita_html_fixture or args.html_fixture, "reddito": args.reddito_html_fixture}
+    all_quotes = {}
+    for name, cfg in SOURCES.items():
+        html = fixtures[name].read_text(encoding="utf-8") if fixtures[name] else download_html(cfg["url"])
+        all_quotes[name] = extract_monthly_quotes(html, start_month=cfg["start"], anchors=cfg["anchors"], compartment=name.title())
+    write_outputs(all_quotes, args.outdir)
+    for name, quotes in all_quotes.items():
+        latest = quotes[-1]
+        print(f"OK {name}: {len(quotes)} months; {latest['date']} = {latest['close']:.3f} EUR")
 
 
 if __name__ == "__main__":
