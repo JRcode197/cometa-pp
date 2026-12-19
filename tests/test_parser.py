@@ -8,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from fetch_cometa import ANCHORS, extract_monthly_quotes, parse_price, write_outputs
+from fetch_cometa import ANCHORS, SOURCES, extract_monthly_quotes, parse_price, write_outputs
 
 
 def realistic_fixture(*, omit=None, corrupt=None, duplicate=None):
@@ -81,7 +81,7 @@ class TestParser(unittest.TestCase):
         rows = extract_monthly_quotes(realistic_fixture(), today=date(2026, 11, 8))
         with tempfile.TemporaryDirectory() as d:
             target = Path(d)
-            write_outputs(rows, target)
+            write_outputs({"crescita": rows, "reddito": rows}, target)
             json_file = json.loads((target / "cometa-crescita.json").read_text())
             metadata = json.loads((target / "status.json").read_text())
             csv_content = (target / "cometa-crescita.csv").read_text()
@@ -90,6 +90,29 @@ class TestParser(unittest.TestCase):
             self.assertFalse(metadata["position_data_included"])
             self.assertIn("2026-09-30;27,209", csv_content)
             self.assertTrue((target / "index.html").exists())
+            self.assertTrue((target / "cometa-reddito.json").exists())
+            self.assertIn("compartments", metadata)
+
+
+def reddito_fixture():
+    rows = []
+    anchors = SOURCES["reddito"]["anchors"]
+    for y in range(1998, 2027):
+        for m in range(1, 13):
+            if (y, m) < (1998, 12) or (y, m) > (2026, 11):
+                continue
+            value = anchors.get((y, m), Decimal("18.123"))
+            rows.append(f"<tr><td>{m:02d}/{y}</td><td>{str(value).replace('.', ',')}</td><td>100</td></tr>")
+    return '<table><tr><th>DATA</th><th>QUOTA</th><th>ANDP</th></tr>' + "".join(rows) + '</table>'
+
+
+class TestReddito(unittest.TestCase):
+    def test_full_history_and_anchors(self):
+        rows = extract_monthly_quotes(reddito_fixture(), today=date(2026, 12, 20),
+            start_month=SOURCES["reddito"]["start"], anchors=SOURCES["reddito"]["anchors"], compartment="Reddito")
+        self.assertEqual(len(rows), 336)
+        self.assertEqual(rows[0], {"date": "1998-12-31", "close": 10.329})
+        self.assertEqual(rows[-1], {"date": "2026-11-30", "close": 22.197})
 
 
 if __name__ == "__main__":
